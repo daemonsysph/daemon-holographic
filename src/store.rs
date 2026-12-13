@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use rusqlite::{params, TransactionBehavior, Connection};
+use rusqlite::{params, Connection, TransactionBehavior};
 
 use crate::error::{Error, Result};
 use crate::hrr::PhaseVector;
@@ -101,9 +101,9 @@ impl Store {
                 )));
             }
             let persisted_hrr = read_meta(&conn, "hrr_dim")?;
-            let persisted_hrr_dim: usize = persisted_hrr
-                .parse()
-                .map_err(|_| Error::Config(format!("meta hrr_dim not a number: {persisted_hrr}")))?;
+            let persisted_hrr_dim: usize = persisted_hrr.parse().map_err(|_| {
+                Error::Config(format!("meta hrr_dim not a number: {persisted_hrr}"))
+            })?;
             if persisted_hrr_dim != hrr_dim {
                 return Err(Error::Config(format!(
                     "hrr dim mismatch: configured {hrr_dim}, persisted {persisted_hrr_dim}"
@@ -238,11 +238,7 @@ impl Store {
 
     /// Full scan of HRR vectors (id, content, trust, blob) with the trust gate
     /// in SQL. Linear scan is the documented v1 limit (no ANN index).
-    pub fn scan_hrr(
-        &self,
-        min_trust: f64,
-        category: Option<&str>,
-    ) -> Result<Vec<HrrScanRow>> {
+    pub fn scan_hrr(&self, min_trust: f64, category: Option<&str>) -> Result<Vec<HrrScanRow>> {
         self.with_read(|conn| {
             let mut out = Vec::new();
             let mut stmt = conn.prepare(
@@ -347,9 +343,7 @@ impl Store {
 
     pub fn count_facts(&self) -> Result<usize> {
         self.with_read(|conn| {
-            Ok(conn.query_row("SELECT count(*) FROM facts", [], |r| {
-                r.get::<_, i64>(0)
-            })? as usize)
+            Ok(conn.query_row("SELECT count(*) FROM facts", [], |r| r.get::<_, i64>(0))? as usize)
         })
     }
 
@@ -371,8 +365,9 @@ impl Store {
     /// corrupts).
     pub fn backup(&self, path: &Path) -> Result<()> {
         let conn = self.write_lock()?;
-        let target =
-            path.to_str().ok_or_else(|| Error::Config("backup path is not valid UTF-8".into()))?;
+        let target = path
+            .to_str()
+            .ok_or_else(|| Error::Config("backup path is not valid UTF-8".into()))?;
         conn.execute("VACUUM INTO ?1", [target])?;
         Ok(())
     }

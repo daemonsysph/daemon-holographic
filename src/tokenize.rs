@@ -28,12 +28,19 @@ pub fn normalize(text: &str) -> String {
 
 /// Tokenize normalized text into terms.
 pub fn tokenize(text: &str) -> Vec<String> {
-    normalize(text).split(' ').filter(|s| !s.is_empty()).map(String::from).collect()
+    normalize(text)
+        .split(' ')
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 /// Consecutive term pairs joined with `_`, e.g. `["blue vespa"] -> ["blue_vespa"]`.
 pub fn bigrams(tokens: &[String]) -> Vec<String> {
-    tokens.windows(2).map(|w| format!("{}_{}", w[0], w[1])).collect()
+    tokens
+        .windows(2)
+        .map(|w| format!("{}_{}", w[0], w[1]))
+        .collect()
 }
 
 /// Build an FTS5 MATCH expression: each token double-quoted (safe against

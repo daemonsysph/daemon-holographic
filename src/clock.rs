@@ -39,7 +39,12 @@ fn iso_from_unix_epoch(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
     let (y, m, d) = civil_from_days(days);
     let rem = secs % 86_400;
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, (rem % 3600) / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
 }
 
 /// Fixed timestamps for deterministic tests (cheap to clone: interior `Arc`).
@@ -48,7 +53,9 @@ pub struct TestClock(std::sync::Arc<std::sync::Mutex<String>>);
 
 impl TestClock {
     pub fn new(initial: &str) -> Self {
-        TestClock(std::sync::Arc::new(std::sync::Mutex::new(initial.to_string())))
+        TestClock(std::sync::Arc::new(std::sync::Mutex::new(
+            initial.to_string(),
+        )))
     }
     /// Replace the current time (e.g. between two `add` calls in a test).
     pub fn set(&self, iso: &str) {
@@ -70,7 +77,10 @@ mod tests {
     fn formats_utc_iso() {
         assert_eq!(iso_from_unix_epoch(1_704_067_200), "2024-01-01T00:00:00Z");
         assert_eq!(iso_from_unix_epoch(0), "1970-01-01T00:00:00Z");
-        assert_eq!(iso_from_unix_epoch(1_704_067_200 + 3661), "2024-01-01T01:01:01Z");
+        assert_eq!(
+            iso_from_unix_epoch(1_704_067_200 + 3661),
+            "2024-01-01T01:01:01Z"
+        );
         // leap day sanity: 2024-02-29T12:00:00Z == 1704067200 + 59d + 12h
         assert_eq!(iso_from_unix_epoch(1_709_208_000), "2024-02-29T12:00:00Z");
     }

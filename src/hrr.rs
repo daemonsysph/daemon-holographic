@@ -65,7 +65,9 @@ impl PhaseVector {
         }
         let dim = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
         if dim == 0 || bytes.len() != 8 + dim * 2 {
-            return Err(Error::Corrupt(format!("length mismatch (header dim {dim})")));
+            return Err(Error::Corrupt(format!(
+                "length mismatch (header dim {dim})"
+            )));
         }
         let mut phases = Vec::with_capacity(dim);
         for chunk in bytes[8..].as_chunks::<2>().0 {
@@ -197,8 +199,10 @@ pub fn encode_text(text: &str, dim: usize) -> Result<PhaseVector> {
         return Err(Error::Capacity("text has no tokens to bundle".into()));
     }
     let role = role_bigram(dim);
-    let mut parts: Vec<PhaseVector> =
-        tokens.iter().map(|t| PhaseVector::encode_atom(t, dim)).collect();
+    let mut parts: Vec<PhaseVector> = tokens
+        .iter()
+        .map(|t| PhaseVector::encode_atom(t, dim))
+        .collect();
     for bg in crate::tokenize::bigrams(&tokens) {
         parts.push(bind(&PhaseVector::encode_atom(&bg, dim), &role));
     }
@@ -214,8 +218,10 @@ pub fn encode_fact(content: &str, entities: &[String], dim: usize) -> Result<Pha
     }
     let role_bigram = role_bigram(dim);
     let role_entity = role_entity(dim);
-    let mut parts: Vec<PhaseVector> =
-        tokens.iter().map(|t| PhaseVector::encode_atom(t, dim)).collect();
+    let mut parts: Vec<PhaseVector> = tokens
+        .iter()
+        .map(|t| PhaseVector::encode_atom(t, dim))
+        .collect();
     for bg in crate::tokenize::bigrams(&tokens) {
         parts.push(bind(&PhaseVector::encode_atom(&bg, dim), &role_bigram));
     }

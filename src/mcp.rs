@@ -7,7 +7,11 @@ use crate::{AddOptions, Memory, SearchOptions};
 
 pub fn handle_line(line: &str, memory: &Memory) -> Option<String> {
     let req: Value = serde_json::from_str(line).ok()?;
-    let method = req.get("method").and_then(Value::as_str).unwrap_or("").to_string();
+    let method = req
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let id = req.get("id").cloned();
     let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
 
@@ -95,40 +99,80 @@ fn tools_manifest() -> Value {
 
 fn dispatch(params: &Value, memory: &Memory) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-    let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
     let result = match name {
         "memory_add" => {
             let content = args.get("content").and_then(Value::as_str).unwrap_or("");
             let entities = args
                 .get("entities")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(String::from)
+                        .collect()
+                })
                 .unwrap_or_default();
-            let category = args.get("category").and_then(Value::as_str).map(String::from);
+            let category = args
+                .get("category")
+                .and_then(Value::as_str)
+                .map(String::from);
             let trust = args.get("trust").and_then(Value::as_f64).map(|t| t as f32);
             memory
-                .add(content, AddOptions { entities, category, trust })
+                .add(
+                    content,
+                    AddOptions {
+                        entities,
+                        category,
+                        trust,
+                    },
+                )
                 .map(|id| json!({ "id": id }).to_string())
                 .map_err(|e| e.to_string())
         }
         "memory_search" => {
             let query = args.get("query").and_then(Value::as_str).unwrap_or("");
-            let limit = args.get("limit").and_then(Value::as_u64).map(|l| l as usize);
-            let min_trust = args.get("min_trust").and_then(Value::as_f64).map(|t| t as f32);
-            let category = args.get("category").and_then(Value::as_str).map(String::from);
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|l| l as usize);
+            let min_trust = args
+                .get("min_trust")
+                .and_then(Value::as_f64)
+                .map(|t| t as f32);
+            let category = args
+                .get("category")
+                .and_then(Value::as_str)
+                .map(String::from);
             memory
                 .search(
                     query,
-                    SearchOptions { limit: limit.unwrap_or(5), min_trust, category },
+                    SearchOptions {
+                        limit: limit.unwrap_or(5),
+                        min_trust,
+                        category,
+                    },
                 )
                 .map(|hits| hits_to_json(&hits))
                 .map_err(|e| e.to_string())
         }
         "memory_probe" => {
             let entity = args.get("entity").and_then(Value::as_str).unwrap_or("");
-            let limit = args.get("limit").and_then(Value::as_u64).map(|l| l as usize);
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|l| l as usize);
             memory
-                .probe(entity, SearchOptions { limit: limit.unwrap_or(5), ..Default::default() })
+                .probe(
+                    entity,
+                    SearchOptions {
+                        limit: limit.unwrap_or(5),
+                        ..Default::default()
+                    },
+                )
                 .map(|hits| hits_to_json(&hits))
                 .map_err(|e| e.to_string())
         }

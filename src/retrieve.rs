@@ -31,7 +31,11 @@ pub struct SearchOptions {
 
 impl Default for SearchOptions {
     fn default() -> Self {
-        Self { limit: 5, min_trust: None, category: None }
+        Self {
+            limit: 5,
+            min_trust: None,
+            category: None,
+        }
     }
 }
 
@@ -155,9 +159,9 @@ pub fn search(
 
     let mut hits = Vec::with_capacity(ranked.len());
     for (score, id) in ranked {
-        let (content, trust) = store.fact_content(id)?.ok_or_else(|| {
-            Error::NotFound(format!("fact {id} vanished mid-search"))
-        })?;
+        let (content, trust) = store
+            .fact_content(id)?
+            .ok_or_else(|| Error::NotFound(format!("fact {id} vanished mid-search")))?;
         hits.push(Hit {
             id,
             content: Fenced::wrap(&content),
@@ -178,8 +182,10 @@ pub fn probe(
 ) -> Result<Vec<Hit>> {
     let min_trust = opts.min_trust.unwrap_or(0.0) as f64;
     let category = opts.category.as_deref();
-    let probe_vec =
-        hrr::bind(&PhaseVector::encode_atom(entity, hrr_dim), &hrr::role_entity(hrr_dim));
+    let probe_vec = hrr::bind(
+        &PhaseVector::encode_atom(entity, hrr_dim),
+        &hrr::role_entity(hrr_dim),
+    );
 
     let mut ranked: Vec<(f32, i64, String, f64)> = Vec::new();
     for (id, content, trust, blob) in store.scan_hrr(min_trust, category)? {
@@ -228,7 +234,11 @@ pub fn contradict(store: &Store, entity: &str, budget_ms: u64) -> Result<Contrad
             });
         }
     }
-    pairs.sort_by(|a, b| b.similarity.partial_cmp(&a.similarity).unwrap_or(Ordering::Equal));
+    pairs.sort_by(|a, b| {
+        b.similarity
+            .partial_cmp(&a.similarity)
+            .unwrap_or(Ordering::Equal)
+    });
 
     let start = Instant::now();
     let mut out = Vec::new();
@@ -240,5 +250,8 @@ pub fn contradict(store: &Store, entity: &str, budget_ms: u64) -> Result<Contrad
         }
         out.push(pair.clone());
     }
-    Ok(ContradictResult { pairs: out, truncated })
+    Ok(ContradictResult {
+        pairs: out,
+        truncated,
+    })
 }

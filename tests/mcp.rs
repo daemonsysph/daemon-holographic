@@ -20,8 +20,11 @@ fn test_memory(tag: &str) -> Memory {
 #[test]
 fn initialize_returns_protocol_version() {
     let mem = test_memory("mcp-init");
-    let resp = daemon_holographic::mcp::handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#, &mem)
-        .unwrap();
+    let resp = daemon_holographic::mcp::handle_line(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        &mem,
+    )
+    .unwrap();
     let v: Value = serde_json::from_str(&resp).unwrap();
     assert_eq!(v["result"]["protocolVersion"], "2024-11-05");
     assert_eq!(v["result"]["serverInfo"]["name"], "daemon-holographic");
@@ -31,13 +34,24 @@ fn initialize_returns_protocol_version() {
 #[test]
 fn tools_list_has_four_tools() {
     let mem = test_memory("mcp-list");
-    let resp = daemon_holographic::mcp::handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#, &mem)
-        .unwrap();
+    let resp = daemon_holographic::mcp::handle_line(
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#,
+        &mem,
+    )
+    .unwrap();
     let v: Value = serde_json::from_str(&resp).unwrap();
     let tools = v["result"]["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 4);
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["memory_add", "memory_search", "memory_probe", "memory_forget"]);
+    assert_eq!(
+        names,
+        vec![
+            "memory_add",
+            "memory_search",
+            "memory_probe",
+            "memory_forget"
+        ]
+    );
 }
 
 #[test]
@@ -50,7 +64,9 @@ fn call_add_then_search_returns_fenced_hit() {
         .unwrap();
     let add_v: Value = serde_json::from_str(&add).unwrap();
     let text = add_v["result"]["content"][0]["text"].as_str().unwrap();
-    let id = serde_json::from_str::<Value>(text).unwrap()["id"].as_i64().unwrap();
+    let id = serde_json::from_str::<Value>(text).unwrap()["id"]
+        .as_i64()
+        .unwrap();
     assert!(id > 0);
 
     let search = daemon_holographic::mcp::handle_line(
@@ -63,14 +79,20 @@ fn call_add_then_search_returns_fenced_hit() {
     let hits: Vec<Value> = serde_json::from_str(hits_text).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0]["id"].as_i64().unwrap(), id);
-    assert!(hits[0]["content"].as_str().unwrap().contains("## holographic-memory"));
+    assert!(hits[0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("## holographic-memory"));
 }
 
 #[test]
 fn unknown_method_returns_error_code() {
     let mem = test_memory("mcp-err");
-    let resp = daemon_holographic::mcp::handle_line(r#"{"jsonrpc":"2.0","id":5,"method":"bogus/method","params":{}}"#, &mem)
-        .unwrap();
+    let resp = daemon_holographic::mcp::handle_line(
+        r#"{"jsonrpc":"2.0","id":5,"method":"bogus/method","params":{}}"#,
+        &mem,
+    )
+    .unwrap();
     let v: Value = serde_json::from_str(&resp).unwrap();
     assert_eq!(v["error"]["code"], -32601);
 }

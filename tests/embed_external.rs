@@ -18,7 +18,11 @@ fn spawn_mock(dim: usize, value: f32) -> (u16, thread::JoinHandle<()>) {
             let embedding = vec![value; dim];
             let body = format!(
                 "{{\"data\":[{{\"embedding\":[{}]}}]}}",
-                embedding.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",")
+                embedding
+                    .iter()
+                    .map(|v| v.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
             );
             let resp = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
@@ -47,7 +51,11 @@ fn external_embedder_returns_mock_embedding() {
 #[test]
 fn dead_port_degrades_to_null_embed() {
     // Bind then drop to get a definitely-dead port.
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let db = std::env::temp_dir().join(format!("holo-test-deadport-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&db);
     let mem = Memory::open(Config {
@@ -63,15 +71,21 @@ fn dead_port_degrades_to_null_embed() {
         },
     })
     .unwrap();
-    let id = mem.add("fact stored despite embedder outage", AddOptions::default()).unwrap();
+    let id = mem
+        .add("fact stored despite embedder outage", AddOptions::default())
+        .unwrap();
     assert!(id > 0);
     assert_eq!(mem.stats().unwrap().facts, 1);
     // HRR retrieval still works with a NULL embed vector.
-    let hits = mem.search(
-        "embedder outage",
-        daemon_holographic::SearchOptions { limit: 5, ..Default::default() },
-    )
-    .unwrap();
+    let hits = mem
+        .search(
+            "embedder outage",
+            daemon_holographic::SearchOptions {
+                limit: 5,
+                ..Default::default()
+            },
+        )
+        .unwrap();
     assert_eq!(hits.len(), 1);
     let _ = std::fs::remove_file(&db);
 }

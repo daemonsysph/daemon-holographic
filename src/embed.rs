@@ -135,7 +135,10 @@ pub struct NullEmbedder;
 
 impl Embedder for NullEmbedder {
     fn id(&self) -> EmbeddingId {
-        EmbeddingId { model: "none".to_string(), dim: 0 }
+        EmbeddingId {
+            model: "none".to_string(),
+            dim: 0,
+        }
     }
 
     fn embed(&self, _texts: &[&str]) -> Result<Vec<Vec<f32>>> {

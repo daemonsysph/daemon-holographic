@@ -81,7 +81,14 @@ fn main() {
     let code = match cmd.as_str() {
         "add" => {
             let text = positional.first().cloned().unwrap_or_default();
-            match memory.add(&text, AddOptions { entities, category, trust }) {
+            match memory.add(
+                &text,
+                AddOptions {
+                    entities,
+                    category,
+                    trust,
+                },
+            ) {
                 Ok(id) => {
                     println!("{id}");
                     0
@@ -94,7 +101,11 @@ fn main() {
         }
         "search" => {
             let query = positional.first().cloned().unwrap_or_default();
-            let opts = SearchOptions { limit: limit.unwrap_or(5), min_trust, category: None };
+            let opts = SearchOptions {
+                limit: limit.unwrap_or(5),
+                min_trust,
+                category: None,
+            };
             match memory.search(&query, opts) {
                 Ok(hits) => {
                     for h in &hits {
@@ -110,7 +121,10 @@ fn main() {
         }
         "probe" => {
             let entity = positional.first().cloned().unwrap_or_default();
-            let opts = SearchOptions { limit: limit.unwrap_or(5), ..Default::default() };
+            let opts = SearchOptions {
+                limit: limit.unwrap_or(5),
+                ..Default::default()
+            };
             match memory.probe(&entity, opts) {
                 Ok(hits) => {
                     for h in &hits {

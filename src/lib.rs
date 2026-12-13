@@ -29,9 +29,9 @@ pub mod tokenize;
 
 pub use clock::{Clock, SystemClock, TestClock};
 pub use config::{Config, EmbedConfig, EmbeddingModelKind};
-pub use embed::{Embedder, EmbeddingId, ExternalEmbedder, NullEmbedder};
 #[cfg(feature = "local-embed")]
 pub use embed::LocalEmbedder;
+pub use embed::{Embedder, EmbeddingId, ExternalEmbedder, NullEmbedder};
 pub use error::{Error, Result};
 pub use fence::Fenced;
 pub use retrieve::{ContradictPair, ContradictResult, Hit, SearchOptions};
@@ -76,15 +76,19 @@ impl Memory {
         let embedder: Option<Arc<dyn Embedder>> = match &cfg.embed {
             EmbedConfig::Local { .. } => {
                 #[cfg(feature = "local-embed")]
-                let built: Option<Arc<dyn Embedder>> =
-                    Some(Arc::new(embed::LocalEmbedder::new()?));
+                let built: Option<Arc<dyn Embedder>> = Some(Arc::new(embed::LocalEmbedder::new()?));
                 #[cfg(not(feature = "local-embed"))]
                 let built: Option<Arc<dyn Embedder>> = None;
                 built
             }
-            EmbedConfig::External { base_url, api_key, model, dim } => Some(Arc::new(
-                embed::ExternalEmbedder::new(base_url, api_key, model, *dim),
-            )),
+            EmbedConfig::External {
+                base_url,
+                api_key,
+                model,
+                dim,
+            } => Some(Arc::new(embed::ExternalEmbedder::new(
+                base_url, api_key, model, *dim,
+            ))),
             EmbedConfig::Disabled => None,
         };
         let (embed_model_id, embed_dim) = match &embedder {
@@ -161,7 +165,13 @@ impl Memory {
         if opts.min_trust.is_none() {
             opts.min_trust = Some(self.min_trust);
         }
-        retrieve::search(&self.store, self.embedder.as_deref(), self.hrr_dim, query, &opts)
+        retrieve::search(
+            &self.store,
+            self.embedder.as_deref(),
+            self.hrr_dim,
+            query,
+            &opts,
+        )
     }
 
     pub fn probe(&self, entity: &str, mut opts: SearchOptions) -> Result<Vec<Hit>> {
@@ -177,7 +187,8 @@ impl Memory {
 
     /// `trust + delta` clamped to [0, 1] (atomic SQL expression).
     pub fn update_trust(&self, id: i64, delta: f32) -> Result<()> {
-        self.store.update_trust(id, delta as f64, &self.clock.now_iso())
+        self.store
+            .update_trust(id, delta as f64, &self.clock.now_iso())
     }
 
     pub fn contradict(&self, entity: &str, budget_ms: u64) -> Result<ContradictResult> {
@@ -200,6 +211,10 @@ impl Memory {
             .as_ref()
             .map(|e| e.id().model)
             .unwrap_or_else(|| "none".to_string());
-        Ok(Stats { facts, by_category, embed_model })
+        Ok(Stats {
+            facts,
+            by_category,
+            embed_model,
+        })
     }
 }

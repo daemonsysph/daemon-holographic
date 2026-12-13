@@ -25,7 +25,11 @@ fn disabled(db: PathBuf) -> Config {
 }
 
 fn opts(limit: usize) -> SearchOptions {
-    SearchOptions { limit, min_trust: None, category: None }
+    SearchOptions {
+        limit,
+        min_trust: None,
+        category: None,
+    }
 }
 
 #[test]
@@ -35,7 +39,10 @@ fn add_then_search_returns_fenced_hit() {
     let id = mem
         .add(
             "Alice rides a blue Vespa to the beach",
-            AddOptions { entities: vec!["Alice".into()], ..Default::default() },
+            AddOptions {
+                entities: vec!["Alice".into()],
+                ..Default::default()
+            },
         )
         .unwrap();
 
@@ -44,7 +51,10 @@ fn add_then_search_returns_fenced_hit() {
     assert_eq!(hits[0].id, id);
     assert_eq!(hits[0].trust, 1.0);
     let content = hits[0].content.as_str();
-    assert!(content.contains("## holographic-memory"), "missing fence header");
+    assert!(
+        content.contains("## holographic-memory"),
+        "missing fence header"
+    );
     assert!(content.contains("Alice rides a blue Vespa to the beach"));
 
     // probe by entity finds the same fact
@@ -73,7 +83,9 @@ fn dedupe_same_content_one_row() {
     // updated_at actually moved
     let conn = rusqlite::Connection::open(&db).unwrap();
     let updated: String = conn
-        .query_row("SELECT updated_at FROM facts WHERE id = ?1", [id1], |r| r.get(0))
+        .query_row("SELECT updated_at FROM facts WHERE id = ?1", [id1], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert_eq!(updated, "2026-06-01T00:00:00Z");
     let _ = std::fs::remove_file(&db);
@@ -84,16 +96,39 @@ fn trust_gate_in_sql() {
     let db = temp_db("trust");
     let mem = Memory::open(disabled(db.clone())).unwrap();
     let id = mem
-        .add("secret thing", AddOptions { trust: Some(0.2), ..Default::default() })
+        .add(
+            "secret thing",
+            AddOptions {
+                trust: Some(0.2),
+                ..Default::default()
+            },
+        )
         .unwrap();
 
     let strict = mem
-        .search("secret", SearchOptions { limit: 5, min_trust: Some(0.5), category: None })
+        .search(
+            "secret",
+            SearchOptions {
+                limit: 5,
+                min_trust: Some(0.5),
+                category: None,
+            },
+        )
         .unwrap();
-    assert!(strict.is_empty(), "trust 0.2 fact must be invisible at min_trust 0.5");
+    assert!(
+        strict.is_empty(),
+        "trust 0.2 fact must be invisible at min_trust 0.5"
+    );
 
     let loose = mem
-        .search("secret", SearchOptions { limit: 5, min_trust: Some(0.1), category: None })
+        .search(
+            "secret",
+            SearchOptions {
+                limit: 5,
+                min_trust: Some(0.1),
+                category: None,
+            },
+        )
         .unwrap();
     assert_eq!(loose.len(), 1);
     assert_eq!(loose[0].id, id);
@@ -125,7 +160,10 @@ fn backup_copy_opens_and_searches() {
     let backup = temp_db("backup-dst");
     let mem = Memory::open(disabled(db.clone())).unwrap();
     let id = mem
-        .add("Alice rides a blue Vespa to the beach", AddOptions::default())
+        .add(
+            "Alice rides a blue Vespa to the beach",
+            AddOptions::default(),
+        )
         .unwrap();
     mem.backup(&backup).unwrap();
 
@@ -141,12 +179,19 @@ fn backup_copy_opens_and_searches() {
 fn dim_mismatch_on_reopen_is_config_error() {
     let db = temp_db("dim");
     let mem = Memory::open(disabled(db.clone())).unwrap();
-    mem.add("dimension probe fact", AddOptions::default()).unwrap();
+    mem.add("dimension probe fact", AddOptions::default())
+        .unwrap();
     drop(mem);
 
     // HRR dim change refuses to open.
-    let mismatched = Config { hrr_dim: DIM * 2, ..disabled(db.clone()) };
-    assert!(matches!(Memory::open(mismatched), Err(daemon_holographic::Error::Config(_))));
+    let mismatched = Config {
+        hrr_dim: DIM * 2,
+        ..disabled(db.clone())
+    };
+    assert!(matches!(
+        Memory::open(mismatched),
+        Err(daemon_holographic::Error::Config(_))
+    ));
 
     // Embed dim change refuses to open (persisted 0 from Disabled).
     let embed_mismatch = Config {
@@ -158,7 +203,10 @@ fn dim_mismatch_on_reopen_is_config_error() {
         },
         ..disabled(db.clone())
     };
-    assert!(matches!(Memory::open(embed_mismatch), Err(daemon_holographic::Error::Config(_))));
+    assert!(matches!(
+        Memory::open(embed_mismatch),
+        Err(daemon_holographic::Error::Config(_))
+    ));
     let _ = std::fs::remove_file(&db);
 }
 

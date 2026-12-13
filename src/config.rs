@@ -61,12 +61,15 @@ impl Config {
             get("HOLO_EMBED_MODEL"),
             get("HOLO_EMBED_DIM"),
         ) {
-            (Some(base_url), Some(api_key), Some(model), Some(dim)) => {
-                match dim.parse::<usize>() {
-                    Ok(dim) => EmbedConfig::External { base_url, api_key, model, dim },
-                    Err(_) => default_embed(),
-                }
-            }
+            (Some(base_url), Some(api_key), Some(model), Some(dim)) => match dim.parse::<usize>() {
+                Ok(dim) => EmbedConfig::External {
+                    base_url,
+                    api_key,
+                    model,
+                    dim,
+                },
+                Err(_) => default_embed(),
+            },
             _ => default_embed(),
         };
         Self {
@@ -82,7 +85,9 @@ impl Config {
 fn default_embed() -> EmbedConfig {
     #[cfg(feature = "local-embed")]
     {
-        EmbedConfig::Local { model: EmbeddingModelKind::AllMiniLML6V2 }
+        EmbedConfig::Local {
+            model: EmbeddingModelKind::AllMiniLML6V2,
+        }
     }
     #[cfg(not(feature = "local-embed"))]
     {
