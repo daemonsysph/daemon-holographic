@@ -49,6 +49,19 @@ cargo test                     # full suite (no model download)
 HOLO_TEST_EMBED=1 cargo test --test embed_local   # gated: downloads ~22 MB MiniLM weights once
 ```
 
+### Local CI
+
+`scripts/ci.ps1` runs the full gate loop locally (fmt check, clippy
+`-D warnings`, release build, tests incl. the local-model test):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1
+```
+
+GitHub Actions is the fallback (runners have queued-minute and concurrency
+limits): `ci.yml` runs on pull requests or manual dispatch only; `release.yml`
+builds binaries on `v*` tags.
+
 Feature `local-embed` (default) pulls in fastembed/candle for the built-in
 embedder. `cargo build --no-default-features` produces an HRR-only binary.
 
