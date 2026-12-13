@@ -75,7 +75,7 @@ fn tools_manifest() -> Value {
         },
         {
             "name": "memory_probe",
-            "description": "Facts about an entity, ranked by HRR similarity.",
+            "description": "Facts about an entity, ranked by embed cosine similarity; FTS fallback when no embedder.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -92,6 +92,18 @@ fn tools_manifest() -> Value {
                 "type": "object",
                 "properties": { "id": { "type": "integer" } },
                 "required": ["id"]
+            }
+        },
+        {
+            "name": "memory_contradict",
+            "description": "Pairwise embed-cosine similarity among facts sharing an entity; flags contradiction candidates (highest similarity first). Read-only.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "entity": { "type": "string" },
+                    "budget_ms": { "type": "integer", "description": "Wall-clock budget; default 50." }
+                },
+                "required": ["entity"]
             }
         }
     ] })
@@ -183,6 +195,14 @@ fn dispatch(params: &Value, memory: &Memory) -> Value {
                 .map_err(|e| e.to_string()),
             None => Err("missing id".to_string()),
         },
+        "memory_contradict" => {
+            let entity = args.get("entity").and_then(Value::as_str).unwrap_or("");
+            let budget = args.get("budget_ms").and_then(Value::as_u64);
+            memory
+                .contradict(entity, budget.unwrap_or(50))
+                .map(|r| serde_json::to_string(&r).unwrap_or_else(|_| "{}".into()))
+                .map_err(|e| e.to_string())
+        }
         other => Err(format!("unknown tool: {other}")),
     };
     match result {

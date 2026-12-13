@@ -100,6 +100,21 @@ impl Store {
             conn.execute_batch("ALTER TABLE facts DROP COLUMN hrr_vector")?;
         }
 
+        // v0.2 -> v0.3 migration: retrieval_count usage counter (no-op on
+        // fresh databases).
+        let has_rc: bool = conn
+            .query_row(
+                "SELECT count(*) > 0 FROM pragma_table_info('facts') WHERE name='retrieval_count'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if !has_rc {
+            conn.execute_batch(
+                "ALTER TABLE facts ADD COLUMN retrieval_count INTEGER NOT NULL DEFAULT 0",
+            )?;
+        }
+
         let id = NEXT_STORE_ID.fetch_add(1, Ordering::Relaxed) + 1;
         Ok(Store {
             writer: Arc::new(Mutex::new(conn)),
@@ -340,6 +355,71 @@ impl Store {
         conn.execute("VACUUM INTO ?1", [target])?;
         Ok(())
     }
+
+    /// Best-effort retrieval counter bump; called after search/probe returns.
+    pub fn bump_retrieval(&self, ids: &[i64]) -> Result<()> {
+        let mut conn = self.write_lock()?;
+        let tx = conn.transaction()?;
+        for id in ids {
+            tx.execute(
+                "UPDATE facts SET retrieval_count = retrieval_count + 1 WHERE id = ?1",
+                [id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn total_retrievals(&self) -> Result<i64> {
+        self.with_read(|conn| {
+            Ok(conn.query_row(
+                "SELECT COALESCE(SUM(retrieval_count), 0) FROM facts",
+                [],
+                |r| r.get::<_, i64>(0),
+            )?)
+        })
+    }
+
+    /// All embed vectors (id, blob) — consolidation duplicate scan. Linear, v1.
+    pub fn scan_all_embeds(&self) -> Result<Vec<(i64, Vec<u8>)>> {
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare("SELECT fact_id, vec FROM fact_vectors")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Facts with trust < `below`: (id, trust, content), worst first.
+    pub fn facts_below_trust(&self, below: f64) -> Result<Vec<(i64, f64, String)>> {
+        self.with_read(|conn| {
+            let mut stmt = conn
+                .prepare("SELECT id, trust, content FROM facts WHERE trust < ?1 ORDER BY trust")?;
+            let rows = stmt.query_map([below], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Facts never retrieved: (id, content).
+    pub fn zero_recall_facts(&self) -> Result<Vec<(i64, String)>> {
+        self.with_read(|conn| {
+            let mut stmt =
+                conn.prepare("SELECT id, content FROM facts WHERE retrieval_count = 0")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })
+    }
 }
 
 fn read_meta(conn: &Connection, key: &str) -> Result<String> {
@@ -372,6 +452,7 @@ CREATE TABLE facts (
   content_hash TEXT NOT NULL UNIQUE,
   category TEXT NOT NULL DEFAULT 'general',
   trust REAL NOT NULL DEFAULT 1.0,
+  retrieval_count INTEGER NOT NULL DEFAULT 0,
   embed_vector BLOB,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

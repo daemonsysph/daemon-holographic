@@ -12,6 +12,9 @@ fn main() {
     let mut trust: Option<f32> = None;
     let mut limit: Option<usize> = None;
     let mut min_trust: Option<f32> = None;
+    let mut budget: Option<u64> = None;
+    let mut dup_threshold: Option<f32> = None;
+    let mut trust_below: Option<f32> = None;
     let mut positional: Vec<String> = Vec::new();
     let mut cmd = String::new();
 
@@ -54,6 +57,24 @@ fn main() {
                     min_trust = args[i].parse().ok();
                 }
             }
+            "--budget" => {
+                i += 1;
+                if i < args.len() {
+                    budget = args[i].parse().ok();
+                }
+            }
+            "--dup-threshold" => {
+                i += 1;
+                if i < args.len() {
+                    dup_threshold = args[i].parse().ok();
+                }
+            }
+            "--trust-below" => {
+                i += 1;
+                if i < args.len() {
+                    trust_below = args[i].parse().ok();
+                }
+            }
             other => {
                 if cmd.is_empty() {
                     cmd = other.to_string();
@@ -66,7 +87,9 @@ fn main() {
     }
 
     if cmd.is_empty() {
-        eprintln!("usage: holo [--db <path>] <add|search|probe|forget|trust|stats|backup|mcp> ...");
+        eprintln!(
+            "usage: holo [--db <path>] <add|search|probe|forget|trust|stats|backup|contradict|consolidate|mcp> ..."
+        );
         std::process::exit(2);
     }
 
@@ -197,6 +220,53 @@ fn main() {
                 }
             }
         }
+        "contradict" => match positional.first() {
+            Some(entity) => match memory.contradict(entity, budget.unwrap_or(50)) {
+                Ok(result) => {
+                    for p in &result.pairs {
+                        println!("#{} <-> {}  sim={:.2}", p.a, p.b, p.similarity);
+                    }
+                    if result.truncated {
+                        println!("(scan truncated at budget)");
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    1
+                }
+            },
+            None => {
+                eprintln!("usage: holo contradict <entity>");
+                2
+            }
+        },
+        "consolidate" => {
+            let dup_t = dup_threshold.unwrap_or(0.85);
+            let trust_b = trust_below.unwrap_or(0.3);
+            match memory.consolidate_report(dup_t, trust_b) {
+                Ok(report) => {
+                    println!("consolidation report");
+                    println!("near-duplicate candidates (cosine >= {dup_t:.2}):");
+                    for d in &report.duplicates {
+                        println!("  #{} <-> #{}  sim={:.2}", d.a, d.b, d.similarity);
+                    }
+                    println!("low trust (< {trust_b:.2}):");
+                    for (id, trust, content) in &report.low_trust {
+                        println!("  #{}  [{trust:.2}]  {}", id, clip80(content));
+                    }
+                    println!("never retrieved:");
+                    for (id, content) in &report.zero_recall {
+                        println!("  #{}  {}", id, clip80(content));
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    1
+                }
+            }
+        }
         "mcp" => {
             use std::io::{BufRead, Write};
             let stdin = std::io::stdin();
@@ -218,4 +288,13 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+fn clip80(s: &str) -> String {
+    if s.chars().count() > 80 {
+        let t: String = s.chars().take(80).collect();
+        format!("{t}…")
+    } else {
+        s.to_string()
+    }
 }

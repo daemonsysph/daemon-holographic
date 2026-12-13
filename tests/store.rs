@@ -214,3 +214,48 @@ fn offline_mode_writes_succeed_without_embedder() {
     assert!(!mem.search("offline storage", opts(5)).unwrap().is_empty());
     let _ = std::fs::remove_file(&db);
 }
+
+#[test]
+fn retrieval_counting_and_consolidate_report() {
+    let db = temp_db("recall");
+    let mem = Memory::open(disabled(db.clone())).unwrap();
+    let a = mem
+        .add(
+            "Alice rides a blue Vespa to the beach",
+            AddOptions::default(),
+        )
+        .unwrap();
+    let b = mem
+        .add(
+            "Bob prefers trains over planes for long trips",
+            AddOptions {
+                trust: Some(0.2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let hits = mem.search("vespa", opts(5)).unwrap();
+    assert!(!hits.is_empty(), "FTS search must find fact A");
+
+    assert!(mem.stats().unwrap().retrievals >= 1);
+
+    let report = mem.consolidate_report(0.85, 0.3).unwrap();
+    assert!(
+        report.zero_recall.iter().any(|(id, _)| *id == b),
+        "B was never retrieved; must appear in zero_recall"
+    );
+    assert!(
+        !report.zero_recall.iter().any(|(id, _)| *id == a),
+        "A was retrieved; must not appear in zero_recall"
+    );
+    assert!(
+        report.low_trust.iter().any(|(id, _, _)| *id == b),
+        "B (trust 0.2) must appear in low_trust"
+    );
+    assert!(
+        !report.low_trust.iter().any(|(id, _, _)| *id == a),
+        "A (trust 1.0) must not appear in low_trust"
+    );
+    let _ = std::fs::remove_file(&db);
+}

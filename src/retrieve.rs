@@ -42,17 +42,31 @@ pub struct Hit {
     pub trust: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct ContradictPair {
     pub a: i64,
     pub b: i64,
     pub similarity: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct ContradictResult {
     pub pairs: Vec<ContradictPair>,
     pub truncated: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct DuplicatePair {
+    pub a: i64,
+    pub b: i64,
+    pub similarity: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct ConsolidateReport {
+    pub duplicates: Vec<DuplicatePair>,
+    pub low_trust: Vec<(i64, f64, String)>,
+    pub zero_recall: Vec<(i64, String)>,
 }
 
 fn decode_f32(blob: &[u8]) -> Vec<f32> {
@@ -241,5 +255,40 @@ pub fn contradict(store: &Store, entity: &str, budget_ms: u64) -> Result<Contrad
     Ok(ContradictResult {
         pairs: out,
         truncated,
+    })
+}
+
+/// Read-only consolidation report: near-duplicate candidates (pairwise
+/// embed cosine >= threshold, strongest-first, capped at 50), facts below
+/// a trust floor, and never-retrieved facts. No mutations.
+pub fn consolidate(
+    store: &Store,
+    dup_threshold: f32,
+    trust_below: f32,
+) -> Result<ConsolidateReport> {
+    let embeds = store.scan_all_embeds()?;
+    let mut pairs = Vec::new();
+    for i in 0..embeds.len() {
+        for j in i + 1..embeds.len() {
+            let sim = cosine(&decode_f32(&embeds[i].1), &decode_f32(&embeds[j].1));
+            if sim >= dup_threshold {
+                pairs.push(DuplicatePair {
+                    a: embeds[i].0,
+                    b: embeds[j].0,
+                    similarity: sim,
+                });
+            }
+        }
+    }
+    pairs.sort_by(|a, b| {
+        b.similarity
+            .partial_cmp(&a.similarity)
+            .unwrap_or(Ordering::Equal)
+    });
+    pairs.truncate(50);
+    Ok(ConsolidateReport {
+        duplicates: pairs,
+        low_trust: store.facts_below_trust(trust_below as f64)?,
+        zero_recall: store.zero_recall_facts()?,
     })
 }

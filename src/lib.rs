@@ -28,7 +28,9 @@ pub use embed::LocalEmbedder;
 pub use embed::{Embedder, EmbeddingId, ExternalEmbedder, NullEmbedder};
 pub use error::{Error, Result};
 pub use fence::Fenced;
-pub use retrieve::{ContradictPair, ContradictResult, Hit, SearchOptions};
+pub use retrieve::{
+    ConsolidateReport, ContradictPair, ContradictResult, DuplicatePair, Hit, SearchOptions,
+};
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -46,6 +48,7 @@ pub struct AddOptions {
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Stats {
     pub facts: usize,
+    pub retrievals: i64,
     pub by_category: HashMap<String, usize>,
     pub embed_model: String,
 }
@@ -154,14 +157,20 @@ impl Memory {
         if opts.min_trust.is_none() {
             opts.min_trust = Some(self.min_trust);
         }
-        retrieve::search(&self.store, self.embedder.as_deref(), query, &opts)
+        let hits = retrieve::search(&self.store, self.embedder.as_deref(), query, &opts)?;
+        let ids: Vec<i64> = hits.iter().map(|h| h.id).collect();
+        let _ = self.store.bump_retrieval(&ids); // best-effort usage signal; failures ignored (see consolidate)
+        Ok(hits)
     }
 
     pub fn probe(&self, entity: &str, mut opts: SearchOptions) -> Result<Vec<Hit>> {
         if opts.min_trust.is_none() {
             opts.min_trust = Some(self.min_trust);
         }
-        retrieve::probe(&self.store, self.embedder.as_deref(), entity, &opts)
+        let hits = retrieve::probe(&self.store, self.embedder.as_deref(), entity, &opts)?;
+        let ids: Vec<i64> = hits.iter().map(|h| h.id).collect();
+        let _ = self.store.bump_retrieval(&ids); // best-effort usage signal; failures ignored (see consolidate)
+        Ok(hits)
     }
 
     pub fn forget(&self, id: i64) -> Result<()> {
@@ -178,6 +187,14 @@ impl Memory {
         retrieve::contradict(&self.store, entity, budget_ms)
     }
 
+    pub fn consolidate_report(
+        &self,
+        dup_threshold: f32,
+        trust_below: f32,
+    ) -> Result<ConsolidateReport> {
+        retrieve::consolidate(&self.store, dup_threshold, trust_below)
+    }
+
     /// Consistent snapshot via `VACUUM INTO`.
     pub fn backup(&self, path: &Path) -> Result<()> {
         self.store.backup(path)
@@ -185,6 +202,7 @@ impl Memory {
 
     pub fn stats(&self) -> Result<Stats> {
         let facts = self.store.count_facts()?;
+        let retrievals = self.store.total_retrievals()?;
         let mut by_category = HashMap::new();
         for (cat, n) in self.store.category_counts()? {
             by_category.insert(cat, n);
@@ -196,6 +214,7 @@ impl Memory {
             .unwrap_or_else(|| "none".to_string());
         Ok(Stats {
             facts,
+            retrievals,
             by_category,
             embed_model,
         })

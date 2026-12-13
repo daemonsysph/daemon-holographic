@@ -31,7 +31,7 @@ fn initialize_returns_protocol_version() {
 }
 
 #[test]
-fn tools_list_has_four_tools() {
+fn tools_list_has_five_tools() {
     let mem = test_memory("mcp-list");
     let resp = daemon_holographic::mcp::handle_line(
         r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#,
@@ -40,7 +40,7 @@ fn tools_list_has_four_tools() {
     .unwrap();
     let v: Value = serde_json::from_str(&resp).unwrap();
     let tools = v["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 4);
+    assert_eq!(tools.len(), 5);
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
@@ -48,7 +48,8 @@ fn tools_list_has_four_tools() {
             "memory_add",
             "memory_search",
             "memory_probe",
-            "memory_forget"
+            "memory_forget",
+            "memory_contradict"
         ]
     );
 }
