@@ -3,6 +3,9 @@ name = "daemon-holographic"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+description = "Holographic memory for AI agents: HRR phase vectors + hybrid retrieval, CLI and MCP stdio server"
+repository = "https://github.com/daemonsysph/daemon-holographic"
+readme = "README.md"
 
 [lib]
 name = "daemon_holographic"
@@ -22,6 +25,9 @@ thiserror = "1"
 [features]
 default = ["local-embed"]
 local-embed = ["dep:fastembed", "dep:candle-core"]
+
+[profile.release]
+lto = "thin"
 
 [[bin]]
 name = "holo"

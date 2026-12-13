@@ -1,0 +1,26 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daemon-holographic-${{ matrix.os == 'ubuntu-latest' && 'linux' || 'windows' }}
+          path: |
+            target/release/holo
+            target/release/holo-mcp
+            target/release/holo.exe
+            target/release/holo-mcp.exe
+          if-no-files-found: ignore
