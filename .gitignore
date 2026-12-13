@@ -3,4 +3,7 @@
 *.db
 *.db-wal
 *.db-shm
-.env
+.env# daily consolidation logs
+consolidation.log
+consolidation-run.log
+consolidation-run-err.log
