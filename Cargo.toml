@@ -1,0 +1,31 @@
+[package]
+name = "daemon-holographic"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "daemon_holographic"
+path = "src/lib.rs"
+
+[dependencies]
+rusqlite = { version = "0.44", features = ["bundled"] }
+fastembed = { version = "7.8", optional = true }
+dotenvy = "0.15"
+ureq = "2"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+
+[features]
+default = ["local-embed"]
+local-embed = ["dep:fastembed"]
+
+[[bin]]
+name = "holo"
+path = "src/bin/holo.rs"
+
+[[bin]]
+name = "holo-mcp"
+path = "src/bin/holo-mcp.rs"
