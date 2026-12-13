@@ -3,8 +3,6 @@
 //! serialize behind the writer.
 //!
 //! Schema notes:
-//! - `facts.hrr_vector` is inline: every scan path needs it and the FTS join
-//!   already touches `facts`.
 //! - Embed vectors live in the side table `fact_vectors` (inline 4 KiB f32
 //!   blobs would drag rows through the page cache on FTS hits).
 //! - `facts.embed_vector` exists per the reference schema but is reserved
@@ -22,12 +20,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use rusqlite::{params, Connection, TransactionBehavior};
 
 use crate::error::{Error, Result};
-use crate::hrr::PhaseVector;
 
 const SCHEMA_VERSION: &str = "1";
-
-/// Scan row: (id, content, trust, hrr blob).
-pub type HrrScanRow = (i64, String, f64, Vec<u8>);
 
 static NEXT_STORE_ID: AtomicUsize = AtomicUsize::new(0);
 
@@ -46,12 +40,7 @@ impl Store {
     /// Open (creating schema on first use). `embed_model_id`/`embed_dim`
     /// describe the configured embedder; a mismatch with the persisted values
     /// is [`Error::Config`].
-    pub fn open(
-        path: &Path,
-        hrr_dim: usize,
-        embed_model_id: &str,
-        embed_dim: usize,
-    ) -> Result<Store> {
+    pub fn open(path: &Path, embed_model_id: &str, embed_dim: usize) -> Result<Store> {
         let mut conn = Connection::open(path)?;
         // page_size must be set before table creation (creation-time only).
         conn.execute_batch(
@@ -85,10 +74,6 @@ impl Store {
                 "INSERT INTO meta (key, value) VALUES ('embed_dim', ?1)",
                 [embed_dim.to_string()],
             )?;
-            tx.execute(
-                "INSERT INTO meta (key, value) VALUES ('hrr_dim', ?1)",
-                [hrr_dim.to_string()],
-            )?;
             tx.commit()?;
         } else {
             let persisted = read_meta(&conn, "embed_dim")?;
@@ -100,15 +85,19 @@ impl Store {
                     "embed dim mismatch: configured {embed_dim}, persisted {persisted_dim}"
                 )));
             }
-            let persisted_hrr = read_meta(&conn, "hrr_dim")?;
-            let persisted_hrr_dim: usize = persisted_hrr.parse().map_err(|_| {
-                Error::Config(format!("meta hrr_dim not a number: {persisted_hrr}"))
-            })?;
-            if persisted_hrr_dim != hrr_dim {
-                return Err(Error::Config(format!(
-                    "hrr dim mismatch: configured {hrr_dim}, persisted {persisted_hrr_dim}"
-                )));
-            }
+        }
+
+        // v0.1 -> v0.2 migration: facts.hrr_vector is gone; drop it from
+        // pre-existing databases (no-op on fresh ones).
+        let has_hrr_col: bool = conn
+            .query_row(
+                "SELECT count(*) > 0 FROM pragma_table_info('facts') WHERE name='hrr_vector'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if has_hrr_col {
+            conn.execute_batch("ALTER TABLE facts DROP COLUMN hrr_vector")?;
         }
 
         let id = NEXT_STORE_ID.fetch_add(1, Ordering::Relaxed) + 1;
@@ -145,7 +134,6 @@ impl Store {
         content_hash: &str,
         category: &str,
         trust: f64,
-        hrr: &PhaseVector,
         embed: Option<&[u8]>,
         entities: &[String],
         now: &str,
@@ -153,14 +141,13 @@ impl Store {
         let mut conn = self.write_lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let id: i64 = tx.query_row(
-            "INSERT INTO facts (content, content_hash, category, trust, hrr_vector, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+            "INSERT INTO facts (content, content_hash, category, trust, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
              ON CONFLICT(content_hash) DO UPDATE SET
                content = excluded.content,
-               hrr_vector = excluded.hrr_vector,
                updated_at = excluded.updated_at
              RETURNING id",
-            params![content, content_hash, category, trust, hrr.to_bytes(), now],
+            params![content, content_hash, category, trust, now],
             |r| r.get(0),
         )?;
         if let Some(blob) = embed {
@@ -236,25 +223,6 @@ impl Store {
         })
     }
 
-    /// Full scan of HRR vectors (id, content, trust, blob) with the trust gate
-    /// in SQL. Linear scan is the documented v1 limit (no ANN index).
-    pub fn scan_hrr(&self, min_trust: f64, category: Option<&str>) -> Result<Vec<HrrScanRow>> {
-        self.with_read(|conn| {
-            let mut out = Vec::new();
-            let mut stmt = conn.prepare(
-                "SELECT id, content, trust, hrr_vector FROM facts
-                 WHERE trust >= ?1 AND (?2 IS NULL OR category = ?2)",
-            )?;
-            let rows = stmt.query_map(params![min_trust, category], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-            })?;
-            for row in rows {
-                out.push(row?);
-            }
-            Ok(out)
-        })
-    }
-
     /// Embed vectors (id, blob) for the semantic source. Linear scan, v1.
     pub fn scan_embeds(
         &self,
@@ -292,11 +260,12 @@ impl Store {
         })
     }
 
-    /// Facts sharing `entity` (id, hrr blob), for contradiction scans.
+    /// Facts sharing `entity` (id, embed blob), for contradiction scans.
     pub fn facts_for_entity(&self, entity: &str) -> Result<Vec<(i64, Vec<u8>)>> {
         self.with_read(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT f.id, f.hrr_vector FROM facts f
+                "SELECT f.id, v.vec FROM facts f
+                 JOIN fact_vectors v ON v.fact_id = f.id
                  JOIN fact_entities fe ON fe.fact_id = f.id
                  JOIN entities e ON e.id = fe.entity_id
                  WHERE e.name = ?1",
@@ -403,7 +372,6 @@ CREATE TABLE facts (
   content_hash TEXT NOT NULL UNIQUE,
   category TEXT NOT NULL DEFAULT 'general',
   trust REAL NOT NULL DEFAULT 1.0,
-  hrr_vector BLOB NOT NULL,
   embed_vector BLOB,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

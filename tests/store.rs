@@ -1,11 +1,9 @@
-//! Store/retrieval tests on temp DBs (HRR-only via `EmbedConfig::Disabled`;
-//! no network, no model download).
+//! Store/retrieval tests on temp DBs (`EmbedConfig::Disabled`; no network,
+//! no model download).
 
 use std::path::PathBuf;
 
 use daemon_holographic::{AddOptions, Config, EmbedConfig, Memory, SearchOptions};
-
-const DIM: usize = 512;
 
 fn temp_db(tag: &str) -> PathBuf {
     let mut p = std::env::temp_dir();
@@ -17,7 +15,6 @@ fn temp_db(tag: &str) -> PathBuf {
 fn disabled(db: PathBuf) -> Config {
     Config {
         db_path: db,
-        hrr_dim: DIM,
         bank_scan_budget_ms: 50,
         min_trust: 0.0,
         embed: EmbedConfig::Disabled,
@@ -182,16 +179,6 @@ fn dim_mismatch_on_reopen_is_config_error() {
     mem.add("dimension probe fact", AddOptions::default())
         .unwrap();
     drop(mem);
-
-    // HRR dim change refuses to open.
-    let mismatched = Config {
-        hrr_dim: DIM * 2,
-        ..disabled(db.clone())
-    };
-    assert!(matches!(
-        Memory::open(mismatched),
-        Err(daemon_holographic::Error::Config(_))
-    ));
 
     // Embed dim change refuses to open (persisted 0 from Disabled).
     let embed_mismatch = Config {

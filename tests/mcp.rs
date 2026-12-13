@@ -9,7 +9,6 @@ fn test_memory(tag: &str) -> Memory {
     let _ = std::fs::remove_file(&p);
     Memory::open(Config {
         db_path: p,
-        hrr_dim: 512,
         bank_scan_budget_ms: 50,
         min_trust: 0.0,
         embed: EmbedConfig::Disabled,

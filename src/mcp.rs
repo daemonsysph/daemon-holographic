@@ -61,7 +61,7 @@ fn tools_manifest() -> Value {
         },
         {
             "name": "memory_search",
-            "description": "Hybrid search (FTS5 BM25 + embed cosine + HRR, RRF-fused). Returns fenced hits.",
+            "description": "Hybrid search (FTS5 BM25 + embed cosine, RRF-fused). Returns fenced hits.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

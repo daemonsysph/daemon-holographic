@@ -60,7 +60,6 @@ fn dead_port_degrades_to_null_embed() {
     let _ = std::fs::remove_file(&db);
     let mem = Memory::open(Config {
         db_path: db.clone(),
-        hrr_dim: 512,
         bank_scan_budget_ms: 50,
         min_trust: 0.0,
         embed: EmbedConfig::External {

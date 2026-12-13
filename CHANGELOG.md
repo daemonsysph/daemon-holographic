@@ -4,12 +4,11 @@
 
 Initial release.
 
-- HRR phase-vector core: bind/bundle/superpose over u16-quantized vectors,
-  `HRR1` magic + dim header, `sqrt(dim)` superposition ceiling enforced.
 - SQLite storage (WAL, FTS5 index + triggers, meta table with embed-model
   validation), single writer + thread-local read connections.
-- Hybrid retrieval: FTS5 BM25 + embedding cosine + HRR similarity, RRF-fused,
-  trust-gated (`min_trust` in SQL).
+- Hybrid retrieval: FTS5 BM25 + embedding cosine, RRF-fused, trust-gated
+  (`min_trust` in SQL); probe ranks by embed similarity with an FTS
+  fallback.
 - Embedding modes: local fastembed/candle MiniLM-L6-v2 (384-dim, default),
   external OpenAI-compatible HTTP (`.env`), or disabled.
 - Fenced recall (`Fenced`): escaped + delimiter-forgery-neutralized hit text.

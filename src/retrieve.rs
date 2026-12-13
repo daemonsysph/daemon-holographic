@@ -1,10 +1,6 @@
-//! Retrieval: FTS5 BM25 + embed cosine + HRR similarity, fused with
-//! Reciprocal Rank Fusion (k = 60). Trust gates in SQL WHERE (indexed),
-//! never as a score multiplier.
-//!
-//! HRR (complex phase vectors) and MiniLM (real f32) live in different
-//! vector spaces — they are never cosine-compared across each other; each
-//! source produces its own rank list and fusion happens on ranks.
+//! Retrieval: FTS5 BM25 + embed cosine, fused with Reciprocal Rank Fusion
+//! (k = 60). Trust gates in SQL WHERE (indexed), never as a score multiplier.
+//! Each source produces its own rank list; fusion happens on ranks.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -13,7 +9,6 @@ use std::time::Instant;
 use crate::embed::Embedder;
 use crate::error::{Error, Result};
 use crate::fence::Fenced;
-use crate::hrr::{self, PhaseVector};
 use crate::store::Store;
 
 /// RRF constant.
@@ -90,13 +85,12 @@ fn sort_desc(ranked: &mut [(f32, i64)]) {
     ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
 }
 
-/// Hybrid search: per-source rank lists (FTS5 BM25, embed cosine, HRR) fused
-/// with RRF. Embed source is a linear scan (documented v1 limit); embed
-/// failures degrade to the other two sources rather than failing the query.
+/// Hybrid search: per-source rank lists (FTS5 BM25, embed cosine) fused with
+/// RRF. Embed source is a linear scan (documented v1 limit); embed failures
+/// degrade to the FTS source rather than failing the query.
 pub fn search(
     store: &Store,
     embedder: Option<&dyn Embedder>,
-    hrr_dim: usize,
     query: &str,
     opts: &SearchOptions,
 ) -> Result<Vec<Hit>> {
@@ -136,22 +130,6 @@ pub fn search(
         }
     }
 
-    // Source 3: HRR similarity. Very long queries can exceed the
-    // superposition ceiling; then this source is skipped.
-    if let Ok(q) = hrr::encode_text(query, hrr_dim) {
-        let mut ranked: Vec<(f32, i64)> = Vec::new();
-        for (id, _content, _trust, blob) in store.scan_hrr(min_trust, category)? {
-            if let Ok(v) = PhaseVector::from_bytes(&blob) {
-                let sim = hrr::similarity(&v, &q);
-                ranked.push((sim, id));
-            }
-        }
-        sort_desc(&mut ranked);
-        for (rank, item) in ranked.iter().take(depth).enumerate() {
-            bump(item.1, rank + 1);
-        }
-    }
-
     // Fuse: sort by summed RRF score, take limit.
     let mut ranked: Vec<(f32, i64)> = scores.into_iter().map(|(id, s)| (s, id)).collect();
     sort_desc(&mut ranked);
@@ -172,33 +150,49 @@ pub fn search(
     Ok(hits)
 }
 
-/// Entity-anchored probe: rank facts by similarity to the entity's
-/// role-bound vector (`bind(entity_atom, role_entity)`).
+/// Entity-anchored probe: embed the entity text and rank facts by cosine
+/// similarity; falls back to an FTS match on the entity when no embedder is
+/// configured (or the query embed fails).
 pub fn probe(
     store: &Store,
+    embedder: Option<&dyn Embedder>,
     entity: &str,
-    hrr_dim: usize,
     opts: &SearchOptions,
 ) -> Result<Vec<Hit>> {
     let min_trust = opts.min_trust.unwrap_or(0.0) as f64;
     let category = opts.category.as_deref();
-    let probe_vec = hrr::bind(
-        &PhaseVector::encode_atom(entity, hrr_dim),
-        &hrr::role_entity(hrr_dim),
-    );
 
-    let mut ranked: Vec<(f32, i64, String, f64)> = Vec::new();
-    for (id, content, trust, blob) in store.scan_hrr(min_trust, category)? {
-        if let Ok(v) = PhaseVector::from_bytes(&blob) {
-            let sim = hrr::similarity(&v, &probe_vec);
-            ranked.push((sim, id, content, trust));
+    let mut ranked: Vec<(f32, i64)> = Vec::new();
+    let mut scored = false;
+    if let Some(embedder) = embedder {
+        if let Ok(vecs) = embedder.embed(&[entity]) {
+            if let Some(qvec) = vecs.first() {
+                for (id, blob) in store.scan_embeds(min_trust, category)? {
+                    let v = decode_f32(&blob);
+                    ranked.push((cosine(qvec, &v), id));
+                }
+                scored = true;
+            }
         }
     }
-    ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
+    if !scored {
+        // No embedder (or embed outage): lexical fallback on the entity text.
+        for (rank, id) in store
+            .fts_candidates(entity, min_trust, category, opts.limit)?
+            .iter()
+            .enumerate()
+        {
+            ranked.push((1.0 / (RRF_K + rank as f32 + 1.0), *id));
+        }
+    }
+    sort_desc(&mut ranked);
     ranked.truncate(opts.limit);
 
     let mut hits = Vec::with_capacity(ranked.len());
-    for (score, id, content, trust) in ranked {
+    for (score, id) in ranked {
+        let (content, trust) = store
+            .fact_content(id)?
+            .ok_or_else(|| Error::NotFound(format!("fact {id} vanished mid-probe")))?;
         hits.push(Hit {
             id,
             content: Fenced::wrap(&content),
@@ -209,7 +203,7 @@ pub fn probe(
     Ok(hits)
 }
 
-/// Pairwise HRR similarity among facts sharing `entity`, bounded by
+/// Pairwise embed-cosine similarity among facts sharing `entity`, bounded by
 /// `budget_ms` (wall clock; `truncated` when the budget expired mid-scan).
 /// Pairs are ordered strongest-first so truncation drops the weakest
 /// candidates.
@@ -220,13 +214,7 @@ pub fn contradict(store: &Store, entity: &str, budget_ms: u64) -> Result<Contrad
         for j in i + 1..facts.len() {
             let (a_id, a_blob) = &facts[i];
             let (b_id, b_blob) = &facts[j];
-            let sim = match (
-                PhaseVector::from_bytes(a_blob),
-                PhaseVector::from_bytes(b_blob),
-            ) {
-                (Ok(a), Ok(b)) => hrr::similarity(&a, &b),
-                _ => 0.0,
-            };
+            let sim = cosine(&decode_f32(a_blob), &decode_f32(b_blob));
             pairs.push(ContradictPair {
                 a: *a_id,
                 b: *b_id,

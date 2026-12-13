@@ -1,27 +1,21 @@
 //! # daemon-holographic
 //!
-//! Stripped-down holographic memory for AI agents: HRR (holographic reduced
-//! representation) phase-vector algebra + built-in local embeddings (fastembed
-//! MiniLM, default-on feature `local-embed`) + optional external
-//! OpenAI-compatible embedder via `.env`.
+//! Stripped-down agent memory: built-in local embeddings (fastembed MiniLM,
+//! default-on feature `local-embed`) + optional external OpenAI-compatible
+//! embedder via `.env`, fused with FTS5 BM25 over SQLite.
 //!
 //! Ships as a library, the `holo` CLI, and the `holo-mcp` stdio server.
 //!
 //! # v1 limits (deliberate)
-//! - No relation triples: phase add is commutative; facts are
-//!   entity-anchored.
-//! - No materialized banks: query-time bundling only.
+//! - Facts are entity-anchored; no relation triples.
 //! - No ANN index: linear scans (fine to ~100k facts).
 //! - No async: sync API, one writer, thread-local read connections.
-//! - Superposition ceiling: `sqrt(dim)` components per bundle (22 at dim
-//!   512); [`hrr::bundle`] enforces it.
 
 pub mod clock;
 pub mod config;
 pub mod embed;
 pub mod error;
 pub mod fence;
-pub mod hrr;
 pub mod mcp;
 pub mod retrieve;
 pub mod store;
@@ -63,7 +57,6 @@ pub struct Memory {
     checkpoint_counter: AtomicUsize,
     embed_warned: AtomicBool,
     min_trust: f32,
-    hrr_dim: usize,
 }
 
 impl Memory {
@@ -100,7 +93,6 @@ impl Memory {
         };
         let store = Arc::new(store::Store::open(
             &cfg.db_path,
-            cfg.hrr_dim,
             &embed_model_id,
             embed_dim,
         )?);
@@ -111,7 +103,6 @@ impl Memory {
             checkpoint_counter: AtomicUsize::new(0),
             embed_warned: AtomicBool::new(false),
             min_trust: cfg.min_trust,
-            hrr_dim: cfg.hrr_dim,
         })
     }
 
@@ -136,7 +127,6 @@ impl Memory {
         let trust = opts.trust.unwrap_or(1.0) as f64;
         let category = opts.category.as_deref().unwrap_or("general");
         let now = self.clock.now_iso();
-        let hrr = hrr::encode_fact(content, &opts.entities, self.hrr_dim)?;
         let embed_vec = self.try_embed(&[content]).map(|mut v| {
             v.remove(0)
                 .into_iter()
@@ -149,7 +139,6 @@ impl Memory {
             &hash,
             category,
             trust,
-            &hrr,
             embed_vec.as_deref(),
             &opts.entities,
             &now,
@@ -165,20 +154,14 @@ impl Memory {
         if opts.min_trust.is_none() {
             opts.min_trust = Some(self.min_trust);
         }
-        retrieve::search(
-            &self.store,
-            self.embedder.as_deref(),
-            self.hrr_dim,
-            query,
-            &opts,
-        )
+        retrieve::search(&self.store, self.embedder.as_deref(), query, &opts)
     }
 
     pub fn probe(&self, entity: &str, mut opts: SearchOptions) -> Result<Vec<Hit>> {
         if opts.min_trust.is_none() {
             opts.min_trust = Some(self.min_trust);
         }
-        retrieve::probe(&self.store, entity, self.hrr_dim, &opts)
+        retrieve::probe(&self.store, self.embedder.as_deref(), entity, &opts)
     }
 
     pub fn forget(&self, id: i64) -> Result<()> {

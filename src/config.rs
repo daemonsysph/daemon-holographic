@@ -29,8 +29,6 @@ pub enum EmbedConfig {
 
 pub struct Config {
     pub db_path: PathBuf,
-    /// HRR phase-vector dimension (default 512).
-    pub hrr_dim: usize,
     /// Default wall-clock budget (ms) for contradiction scans.
     pub bank_scan_budget_ms: u64,
     /// Default trust floor applied in SQL WHERE (default 0.0).
@@ -42,7 +40,6 @@ impl Config {
     pub fn defaults(db_path: impl Into<PathBuf>) -> Self {
         Self {
             db_path: db_path.into(),
-            hrr_dim: 512,
             bank_scan_budget_ms: 50,
             min_trust: 0.0,
             embed: default_embed(),
@@ -74,7 +71,6 @@ impl Config {
         };
         Self {
             db_path: db_path.into(),
-            hrr_dim: 512,
             bank_scan_budget_ms: 50,
             min_trust: 0.0,
             embed,
