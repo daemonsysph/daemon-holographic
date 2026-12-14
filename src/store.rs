@@ -331,6 +331,18 @@ impl Store {
         })
     }
 
+    /// Delete every fact, link, vector, and entity. Schema and `meta` stay.
+    pub fn clear(&self) -> Result<()> {
+        let mut conn = self.write_lock()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM fact_entities", [])?;
+        tx.execute("DELETE FROM fact_vectors", [])?;
+        tx.execute("DELETE FROM facts", [])?;
+        tx.execute("DELETE FROM entities", [])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn category_counts(&self) -> Result<Vec<(String, usize)>> {
         self.with_read(|conn| {
             let mut stmt =

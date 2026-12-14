@@ -16,8 +16,10 @@ pub mod config;
 pub mod embed;
 pub mod error;
 pub mod fence;
+pub mod ffi;
 pub mod mcp;
 pub mod retrieve;
+pub mod rpc;
 pub mod store;
 pub mod tokenize;
 
@@ -193,6 +195,11 @@ impl Memory {
         trust_below: f32,
     ) -> Result<ConsolidateReport> {
         retrieve::consolidate(&self.store, dup_threshold, trust_below)
+    }
+
+    /// Delete every fact and entity link, keeping schema and meta.
+    pub fn clear(&self) -> Result<()> {
+        self.store.clear()
     }
 
     /// Consistent snapshot via `VACUUM INTO`.
